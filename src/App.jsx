@@ -253,9 +253,9 @@ const STYLES = `
 `;
 
 const DEFAULT_TYPE_COLORS = {
-  assignment:"#2F4A6E", exam:"#7A5232", quiz:"#A0703F", reading:"#B8955A",
-  project:"#5B7598", presentation:"#8A4B52", class:"#7D735F", event:"#55654A",
-  holiday:"#B3868A", payment:"#4F3E31", other:"#968C7E",
+  assignment:"#2F4A6E", exam:"#7B2A2A", quiz:"#8C5A2E", reading:"#B8955A",
+  project:"#5B7598", presentation:"#6E5278", class:"#7D735F", event:"#55654A",
+  holiday:"#B3868A", payment:"#8BA08A", other:"#968C7E",
 };
 const TYPE_LABELS = { assignment:"Assignment", exam:"Exam / test", quiz:"Quiz", reading:"Reading", project:"Project", presentation:"Presentation", class:"Class", event:"Event", holiday:"Holiday", payment:"Payment", other:"Other" };
 const TYPES = Object.keys(DEFAULT_TYPE_COLORS);
@@ -1211,7 +1211,7 @@ export default function App() {
                 <div className="sy-preview" aria-hidden="true">
                   <div className="sy-prev-top"><span className="sy-prev-title">Course Calendar</span><span className="sy-prev-tag">Example</span></div>
                   <div className="sy-prev-row"><span className="sy-prev-bar" style={{ background: "#2F4A6E" }} /><div><div className="sy-prev-name">Essay 1 due</div><div className="sy-prev-meta">Fri, Sep 12</div></div></div>
-                  <div className="sy-prev-row"><span className="sy-prev-bar" style={{ background: "#7A5232" }} /><div><div className="sy-prev-name">Midterm exam</div><div className="sy-prev-meta">Tue, Oct 14 · 10:00 AM</div></div></div>
+                  <div className="sy-prev-row"><span className="sy-prev-bar" style={{ background: "#7B2A2A" }} /><div><div className="sy-prev-name">Midterm exam</div><div className="sy-prev-meta">Tue, Oct 14 · 10:00 AM</div></div></div>
                   <div className="sy-prev-row"><span className="sy-prev-bar" style={{ background: "#B8955A" }} /><div><div className="sy-prev-name">Reading: Chapter 5</div><div className="sy-prev-meta">Thu, Oct 16</div></div></div>
                 </div>
               )}
