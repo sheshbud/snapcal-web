@@ -284,6 +284,8 @@ const MONTHS = ["January","February","March","April","May","June","July","August
 const WD = ["S","M","T","W","T","F","S"];
 const TODAY = new Date().toISOString().slice(0, 10);
 const STORE_KEY = "snapcal:v3";
+const PASTE_MAX = 20000;
+const OUT_OF_SCANS = "You've used today's free scans. Come back tomorrow.";
 const GCAL_URL = import.meta.env.VITE_GCAL_URL || "/api/gcal";
 const GOOGLE_CLIENT_ID = IS_NATIVE ? "" : (import.meta.env.VITE_GOOGLE_CLIENT_ID || "");
 const EVENTS_URL = import.meta.env.VITE_EVENTS_URL || "";
@@ -471,6 +473,9 @@ export default function App() {
   const [pasteOpen, setPasteOpen] = useState(false);
   const [editCalName, setEditCalName] = useState("");
   const [pasteVal, setPasteVal] = useState("");
+  // Free daily scans, reported by the backend (null until it answers).
+  const [scansLeft, setScansLeft] = useState(null);
+  const [scanLimit, setScanLimit] = useState(5);
   const consentIntent = useRef("scan");
   const dragInfo = useRef(null);
   const longPress = useRef(null);
@@ -639,6 +644,23 @@ export default function App() {
     } catch (e) { /* user cancelled */ }
   }
 
+  // Ask the backend how many free scans this device has left today.
+  useEffect(() => {
+    (async () => {
+      try {
+        const headers = { "x-snapcal-device": deviceId() };
+        if (import.meta.env.VITE_APP_KEY) headers["x-snapcal-key"] = import.meta.env.VITE_APP_KEY;
+        const r = await fetch(import.meta.env.VITE_SCAN_URL || "/api/scan", { method: "GET", headers });
+        const d = await r.json();
+        if (typeof d.remaining === "number") { setScansLeft(d.remaining); if (d.limit) setScanLimit(d.limit); }
+      } catch (e) { /* unknown: leave the counter hidden */ }
+    })();
+  }, []);
+  function outOfScans() {
+    if (scansLeft !== 0) return false;
+    setStage("error"); setErrMsg(OUT_OF_SCANS); return true;
+  }
+
   function deviceId() {
     try {
       let id = localStorage.getItem("snapcal:device");
@@ -651,6 +673,7 @@ export default function App() {
   }
   function pick() {
     if (!consented) { consentIntent.current = "scan"; setConsentOpen(true); return; }
+    if (outOfScans()) return;
     if (IS_NATIVE) { nativeScan(); return; }
     fileRef.current && fileRef.current.click();
   }
@@ -669,6 +692,7 @@ export default function App() {
   function onDrop(e) {
     e.preventDefault(); setDragOver(false);
     if (!consented) { setConsentOpen(true); return; }
+    if (outOfScans()) return;
     const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
     if (f) processFile(f);
   }
@@ -685,7 +709,9 @@ export default function App() {
           const resp = await fetch(SCAN_URL, { method: "POST", headers, body: JSON.stringify(payload) });
           let d;
           try { d = await resp.json(); } catch (e3) { throw new Error("Invalid response format"); }
+          if (resp.status === 429 && d && d.remaining === 0) { setScansLeft(0); attempt = 2; throw new Error(OUT_OF_SCANS); }
           if (d && d.error) throw new Error(d.error);
+          if (typeof d.remaining === "number") { setScansLeft(d.remaining); if (d.limit) setScanLimit(d.limit); }
           result = d;
         } catch (err) { lastErr = err; }
       }
@@ -705,6 +731,7 @@ export default function App() {
       const m = (e && e.message) || "";
       const conn = /invalid response|failed to fetch|load failed|network/i.test(m);
       setStage("error");
+      if (m === OUT_OF_SCANS) { setErrMsg(OUT_OF_SCANS); return; }
       setErrMsg(conn
         ? "The scanner couldn't be reached. Check your connection, or add dates by hand below."
         : failMsg + (m ? " (" + m + ")" : ""));
@@ -713,7 +740,8 @@ export default function App() {
 
   function submitPaste() {
     const t = (pasteVal || "").trim();
-    if (!t) return;
+    if (!t || pasteVal.length > PASTE_MAX) return;
+    if (outOfScans()) { setPasteOpen(false); return; }
     setPasteOpen(false);
     runScan({ text: t },
       "No dates found in that text. Paste a section that actually lists dates.",
@@ -1095,6 +1123,11 @@ export default function App() {
                 setPasteOpen(true);
               }}>Paste text instead</button>
               <div className="sy-drop-hint">or drag a photo, PDF, Word doc, or .txt here</div>
+              {scansLeft !== null && (
+                <div className="sc-reassure" style={{ fontWeight: 600, color: scansLeft === 0 ? "#B3261E" : "var(--ink)" }}>
+                  {scansLeft > 0 ? `${scansLeft} of ${scanLimit} free scans left today.` : OUT_OF_SCANS}
+                </div>
+              )}
               <div className="sc-reassure">You'll confirm every date before anything is added.</div>
             </div>
             <div className="sy-how">
@@ -1423,12 +1456,15 @@ export default function App() {
               className="sc-textarea"
               value={pasteVal}
               autoFocus
-              onChange={(e) => setPasteVal(e.target.value.slice(0, 20000))}
+              onChange={(e) => setPasteVal(e.target.value.slice(0, 200000))}
               placeholder="Paste the syllabus or schedule that lists your dates and events."
             />
+            <div className="sc-pastecount" style={{ textAlign: "right", fontSize: 12.5, marginTop: 6, color: pasteVal.length > PASTE_MAX ? "#B3261E" : "var(--soft)", fontWeight: pasteVal.length > PASTE_MAX ? 600 : 400 }}>
+              {pasteVal.length.toLocaleString("en-US")} / {PASTE_MAX.toLocaleString("en-US")} characters{pasteVal.length > PASTE_MAX ? " (too long, trim it to submit)" : ""}
+            </div>
             <div className="sc-modalactions">
               <button className="sc-btn ghost" onClick={() => setPasteOpen(false)}>Cancel</button>
-              <button className="sc-btn" onClick={submitPaste} disabled={!pasteVal.trim()}>Pull out the dates</button>
+              <button className="sc-btn" onClick={submitPaste} disabled={!pasteVal.trim() || pasteVal.length > PASTE_MAX}>Pull out the dates</button>
             </div>
           </div>
         </div>
