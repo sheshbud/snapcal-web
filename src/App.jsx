@@ -4,6 +4,11 @@ import { Camera, CameraResultType, CameraSource } from "@capacitor/camera";
 import { LocalNotifications } from "@capacitor/local-notifications";
 import { Share } from "@capacitor/share";
 import { Filesystem, Directory, Encoding } from "@capacitor/filesystem";
+import { registerPlugin } from "@capacitor/core";
+import { Purchases } from "@revenuecat/purchases-capacitor";
+
+// Native Sign in with Apple (a small plugin inside the iOS app, ios/App/App/CapacitorView.swift).
+const AppleSignIn = registerPlugin("AppleSignIn");
 
 // True inside the iOS app (Capacitor), false on the website.
 const IS_NATIVE = Capacitor.isNativePlatform();
@@ -285,7 +290,17 @@ const WD = ["S","M","T","W","T","F","S"];
 const TODAY = new Date().toISOString().slice(0, 10);
 const STORE_KEY = "snapcal:v3";
 const PASTE_MAX = 20000;
-const OUT_OF_SCANS = "You've used today's free scans. Come back tomorrow.";
+const OUT_OF_SCANS = "You're out of scans.";
+const SCAN_URL_ = import.meta.env.VITE_SCAN_URL || "/api/scan";
+const AUTH_URL = import.meta.env.VITE_AUTH_URL || SCAN_URL_.replace(/scan$/, "auth");
+// RevenueCat public iOS key (appl_...). Purchases stay hidden until it is set.
+const RC_KEY = import.meta.env.VITE_RC_IOS_KEY || "";
+const CAN_BUY = IS_NATIVE && !!RC_KEY;
+// Scan packs, cheapest first. Product ids must match App Store Connect and the backend PACKS.
+const PACKS = [
+  { id: "sylla_scans_10", scans: 10, fallbackPrice: "$1.99" },
+  { id: "sylla_scans_30", scans: 30, fallbackPrice: "$3.99", best: true },
+];
 const GCAL_URL = import.meta.env.VITE_GCAL_URL || "/api/gcal";
 const GOOGLE_CLIENT_ID = IS_NATIVE ? "" : (import.meta.env.VITE_GOOGLE_CLIENT_ID || "");
 const EVENTS_URL = import.meta.env.VITE_EVENTS_URL || "";
@@ -473,9 +488,15 @@ export default function App() {
   const [pasteOpen, setPasteOpen] = useState(false);
   const [editCalName, setEditCalName] = useState("");
   const [pasteVal, setPasteVal] = useState("");
-  // Free daily scans, reported by the backend (null until it answers).
+  // Scan balance from the backend (null until it answers).
   const [scansLeft, setScansLeft] = useState(null);
-  const [scanLimit, setScanLimit] = useState(5);
+  const [session, setSession] = useState(() => { try { return localStorage.getItem("sylla:session") || ""; } catch (e) { return ""; } });
+  const [buyOpen, setBuyOpen] = useState(false);
+  const [prices, setPrices] = useState({});
+  const [buying, setBuying] = useState("");
+  const [buyMsg, setBuyMsg] = useState("");
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [acctMsg, setAcctMsg] = useState("");
   const consentIntent = useRef("scan");
   const dragInfo = useRef(null);
   const longPress = useRef(null);
@@ -644,21 +665,97 @@ export default function App() {
     } catch (e) { /* user cancelled */ }
   }
 
-  // Ask the backend how many free scans this device has left today.
+  function apiHeaders(json) {
+    const h = { "x-snapcal-device": deviceId() };
+    if (json) h["Content-Type"] = "application/json";
+    if (session) h.Authorization = "Bearer " + session;
+    if (import.meta.env.VITE_APP_KEY) h["x-snapcal-key"] = import.meta.env.VITE_APP_KEY;
+    return h;
+  }
+  // Ask the backend for this account's scan balance. Returns it (or null).
+  async function refreshBalance() {
+    try {
+      const r = await fetch(SCAN_URL_, { method: "GET", headers: apiHeaders(false) });
+      const d = await r.json();
+      if (typeof d.balance === "number") { setScansLeft(d.balance); return d; }
+    } catch (e) {}
+    return null;
+  }
+  // On start and whenever the account changes: load the balance, and point
+  // RevenueCat at the same account id so purchases are credited to it.
   useEffect(() => {
     (async () => {
+      const d = await refreshBalance();
+      if (!CAN_BUY || !d || !d.account) return;
       try {
-        const headers = { "x-snapcal-device": deviceId() };
-        if (import.meta.env.VITE_APP_KEY) headers["x-snapcal-key"] = import.meta.env.VITE_APP_KEY;
-        const r = await fetch(import.meta.env.VITE_SCAN_URL || "/api/scan", { method: "GET", headers });
-        const d = await r.json();
-        if (typeof d.remaining === "number") { setScansLeft(d.remaining); if (d.limit) setScanLimit(d.limit); }
-      } catch (e) { /* unknown: leave the counter hidden */ }
+        const { isConfigured } = await Purchases.isConfigured();
+        if (!isConfigured) await Purchases.configure({ apiKey: RC_KEY, appUserID: d.account });
+        else await Purchases.logIn({ appUserID: d.account });
+      } catch (e) { /* purchases unavailable */ }
     })();
-  }, []);
+  }, [session]);
   function outOfScans() {
     if (scansLeft !== 0) return false;
+    if (CAN_BUY) { openBuy(); return true; }
     setStage("error"); setErrMsg(OUT_OF_SCANS); return true;
+  }
+
+  // --- Buying scan packs (iOS app) ---
+  async function openBuy() {
+    setBuyMsg(""); setBuyOpen(true);
+    try {
+      const { products } = await Purchases.getProducts({ productIdentifiers: PACKS.map((p) => p.id) });
+      const m = {}; (products || []).forEach((p) => { m[p.identifier] = p; }); setPrices(m);
+    } catch (e) { setBuyMsg("Purchases aren't available right now."); }
+  }
+  async function buy(pack) {
+    const product = prices[pack.id];
+    if (!product) { setBuyMsg("Purchases aren't available right now."); return; }
+    setBuying(pack.id); setBuyMsg("");
+    const before = scansLeft || 0;
+    try {
+      await Purchases.purchaseStoreProduct({ product });
+      // The backend is credited by RevenueCat's webhook; wait for it to land.
+      setBuyMsg("Adding your scans...");
+      for (let i = 0; i < 12; i++) {
+        await new Promise((r) => setTimeout(r, 1500));
+        const d = await refreshBalance();
+        if (d && d.balance > before) { setBuyMsg(""); setBuyOpen(false); setBuying(""); return; }
+      }
+      setBuyMsg("Payment went through. Your scans can take a minute to appear.");
+    } catch (e) {
+      const cancelled = e && (e.userCancelled || String(e.code) === "1" || /cancel/i.test(String(e.message || "")));
+      if (!cancelled) setBuyMsg("That purchase didn't go through. You weren't charged.");
+    } finally { setBuying(""); }
+  }
+
+  // --- Optional Sign in with Apple (iOS app) ---
+  async function appleSignIn() {
+    setAcctMsg("");
+    try {
+      const r = await AppleSignIn.authorize();
+      const resp = await fetch(AUTH_URL, { method: "POST", headers: apiHeaders(true), body: JSON.stringify({ action: "apple", identityToken: r.identityToken, authorizationCode: r.authorizationCode }) });
+      const d = await resp.json();
+      if (!resp.ok || !d.session) throw new Error(d.error || "Sign in failed");
+      try { localStorage.setItem("sylla:session", d.session); } catch (e) {}
+      setSession(d.session);
+      if (typeof d.balance === "number") setScansLeft(d.balance);
+    } catch (e) {
+      if (!/cancel/i.test(String((e && (e.code || e.message)) || ""))) setAcctMsg("Couldn't sign in with Apple. Try again.");
+    }
+  }
+  function appleSignOut() {
+    try { localStorage.removeItem("sylla:session"); } catch (e) {}
+    setSession(""); setAcctMsg("");
+  }
+  async function deleteAccount() {
+    setAcctMsg("");
+    try {
+      const resp = await fetch(AUTH_URL, { method: "POST", headers: apiHeaders(true), body: JSON.stringify({ action: "delete" }) });
+      const d = await resp.json();
+      if (!resp.ok || !d.deleted) throw new Error(d.error || "Delete failed");
+      setDeleteOpen(false); appleSignOut(); setAcctMsg("Your account was deleted.");
+    } catch (e) { setAcctMsg((e && e.message) || "Couldn't delete your account. Try again."); }
   }
 
   function deviceId() {
@@ -704,14 +801,13 @@ export default function App() {
       let result = null, lastErr = null;
       for (let attempt = 0; attempt < 2 && !result; attempt++) {
         try {
-          const headers = { "Content-Type": "application/json", "x-snapcal-device": deviceId() };
-          if (import.meta.env.VITE_APP_KEY) headers["x-snapcal-key"] = import.meta.env.VITE_APP_KEY;
+          const headers = apiHeaders(true);
           const resp = await fetch(SCAN_URL, { method: "POST", headers, body: JSON.stringify(payload) });
           let d;
           try { d = await resp.json(); } catch (e3) { throw new Error("Invalid response format"); }
-          if (resp.status === 429 && d && d.remaining === 0) { setScansLeft(0); attempt = 2; throw new Error(OUT_OF_SCANS); }
+          if (resp.status === 402) { setScansLeft(0); attempt = 2; throw new Error(OUT_OF_SCANS); }
           if (d && d.error) throw new Error(d.error);
-          if (typeof d.remaining === "number") { setScansLeft(d.remaining); if (d.limit) setScanLimit(d.limit); }
+          if (typeof d.balance === "number") setScansLeft(d.balance);
           result = d;
         } catch (err) { lastErr = err; }
       }
@@ -731,7 +827,7 @@ export default function App() {
       const m = (e && e.message) || "";
       const conn = /invalid response|failed to fetch|load failed|network/i.test(m);
       setStage("error");
-      if (m === OUT_OF_SCANS) { setErrMsg(OUT_OF_SCANS); return; }
+      if (m === OUT_OF_SCANS) { setErrMsg(OUT_OF_SCANS + (CAN_BUY ? " Get more to keep scanning." : "")); if (CAN_BUY) openBuy(); return; }
       setErrMsg(conn
         ? "The scanner couldn't be reached. Check your connection, or add dates by hand below."
         : failMsg + (m ? " (" + m + ")" : ""));
@@ -1125,7 +1221,8 @@ export default function App() {
               <div className="sy-drop-hint">or drag a photo, PDF, Word doc, or .txt here</div>
               {scansLeft !== null && (
                 <div className="sc-reassure" style={{ fontWeight: 600, color: scansLeft === 0 ? "#B3261E" : "var(--ink)" }}>
-                  {scansLeft > 0 ? `${scansLeft} of ${scanLimit} free scans left today.` : OUT_OF_SCANS}
+                  {scansLeft > 0 ? `${scansLeft} ${scansLeft === 1 ? "scan" : "scans"} left` : OUT_OF_SCANS}
+                  {CAN_BUY && <button className="sy-pastelink" style={{ display: "inline", margin: "0 0 0 8px", fontSize: 12.5 }} onClick={openBuy}>Get more</button>}
                 </div>
               )}
               <div className="sc-reassure">You'll confirm every date before anything is added.</div>
@@ -1437,12 +1534,61 @@ export default function App() {
                 </div>
               )
             )}
+            {IS_NATIVE && (
+              <div style={{ padding: "12px 10px", fontSize: 13 }}>
+                {session ? (
+                  <>
+                    <div style={{ color: "var(--soft)", fontSize: 12.5 }}>Signed in with Apple. Your scans follow your account.</div>
+                    <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
+                      <button className="sc-selbtn" onClick={appleSignOut}>Sign out</button>
+                      <button className="sc-selbtn" style={{ color: "#B3261E" }} onClick={() => { setMenuOpen(false); setDeleteOpen(true); }}>Delete account</button>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <div style={{ color: "var(--soft)", fontSize: 12.5, marginBottom: 8 }}>Optional: sign in so your scans follow you to a new phone.</div>
+                    <button className="sc-btn" style={{ background: "#000", color: "#fff" }} onClick={appleSignIn}> Sign in with Apple</button>
+                  </>
+                )}
+                {acctMsg && <div style={{ color: "var(--soft)", fontSize: 12.5, marginTop: 8 }}>{acctMsg}</div>}
+              </div>
+            )}
             <div className="sc-help">
               <h4>Help &amp; tips</h4>
               <p>Tap any event to rename it, change its color or date, or set a reminder, one at a time.</p>
               <p>Reminders ride along when you send events to your own calendar.</p>
               <p>Keep events here in Sylla or send them out. No account needed.</p>
             </div>
+          </div>
+        </div>
+      )}
+
+      {buyOpen && (
+        <div className="sc-modal" onClick={() => !buying && setBuyOpen(false)}>
+          <div className="sc-modalcard sc-choose" onClick={(e) => e.stopPropagation()}>
+            <h3>Get more scans</h3>
+            <p>Each photo, PDF, or pasted schedule uses one scan.</p>
+            {PACKS.map((p) => (
+              <button key={p.id} className={"sc-btn" + (p.best ? "" : " ghost")} style={{ marginTop: 10, display: "flex", justifyContent: "space-between", alignItems: "center" }} disabled={!!buying} onClick={() => buy(p)}>
+                <span>{p.scans} scans{p.best ? <span className="sc-soon" style={{ marginLeft: 8 }}>Best value</span> : null}</span>
+                <span>{buying === p.id ? "..." : ((prices[p.id] && prices[p.id].priceString) || p.fallbackPrice)}</span>
+              </button>
+            ))}
+            <div className="sc-choosesub" style={{ marginTop: 12 }}>Scans are saved on this device.{!session && " Sign in with Apple in the menu to keep them on a new phone."}</div>
+            {buyMsg && <div className="sc-choosesub" style={{ color: "var(--ink)", fontWeight: 600 }}>{buyMsg}</div>}
+            <button className="sc-btn ghost" style={{ marginTop: 10 }} disabled={!!buying} onClick={() => setBuyOpen(false)}>Not now</button>
+          </div>
+        </div>
+      )}
+
+      {deleteOpen && (
+        <div className="sc-modal" onClick={() => setDeleteOpen(false)}>
+          <div className="sc-modalcard sc-choose" onClick={(e) => e.stopPropagation()}>
+            <h3>Delete your account?</h3>
+            <p>This erases your account and the scans saved to it, and disconnects Sign in with Apple. Events stay on this phone. This can't be undone.</p>
+            <button className="sc-btn" style={{ background: "#B3261E" }} onClick={deleteAccount}>Delete account</button>
+            <button className="sc-btn ghost" style={{ marginTop: 10 }} onClick={() => setDeleteOpen(false)}>Cancel</button>
+            {acctMsg && <div className="sc-choosesub">{acctMsg}</div>}
           </div>
         </div>
       )}
