@@ -670,13 +670,33 @@ export default function App() {
 
   // iOS app: take or choose a photo with the native camera sheet.
   async function nativeScan() {
+    const opts = { resultType: CameraResultType.DataUrl, quality: 85, correctOrientation: true, promptLabelHeader: "Scan a schedule" };
+    let photo = null;
     try {
-      const photo = await Camera.getPhoto({ resultType: CameraResultType.DataUrl, source: CameraSource.Prompt, quality: 85, correctOrientation: true, promptLabelHeader: "Scan a schedule" });
-      if (!photo || !photo.dataUrl) return;
-      const blob = await (await fetch(photo.dataUrl)).blob();
-      const file = new File([blob], "scan." + (photo.format || "jpeg"), { type: blob.type || "image/jpeg" });
-      processFile(file);
-    } catch (e) { /* user cancelled */ }
+      photo = await Camera.getPhoto({ ...opts, source: CameraSource.Prompt });
+    } catch (e) {
+      const msg = String((e && e.message) || e || "");
+      if (/cancel/i.test(msg)) return;
+      // The first time, iOS asks for access and the picker can fail to open
+      // even when the user allows it. If access is now allowed, open it again.
+      let perm = {};
+      try { perm = await Camera.checkPermissions(); } catch (e2) {}
+      const wantsPhotos = /photo/i.test(msg), wantsCamera = /camera/i.test(msg);
+      const ok = (v) => v === "granted" || v === "limited";
+      try {
+        if (wantsPhotos && ok(perm.photos)) photo = await Camera.getPhoto({ ...opts, source: CameraSource.Photos });
+        else if (wantsCamera && ok(perm.camera)) photo = await Camera.getPhoto({ ...opts, source: CameraSource.Camera });
+        else if (wantsPhotos || wantsCamera) {
+          setErrMsg(wantsPhotos ? "Sylla can't open your photos. Turn on access in Settings > Sylla > Photos." : "Sylla can't use the camera. Turn on access in Settings > Sylla > Camera.");
+          setStage("error");
+          return;
+        }
+      } catch (e3) { return; }
+    }
+    if (!photo || !photo.dataUrl) return;
+    const blob = await (await fetch(photo.dataUrl)).blob();
+    const file = new File([blob], "scan." + (photo.format || "jpeg"), { type: blob.type || "image/jpeg" });
+    processFile(file);
   }
 
   function apiHeaders(json) {
