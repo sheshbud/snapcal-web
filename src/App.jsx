@@ -1,4 +1,12 @@
 import React, { useState, useRef, useEffect } from "react";
+import { Capacitor } from "@capacitor/core";
+import { Camera, CameraResultType, CameraSource } from "@capacitor/camera";
+import { LocalNotifications } from "@capacitor/local-notifications";
+import { Share } from "@capacitor/share";
+import { Filesystem, Directory, Encoding } from "@capacitor/filesystem";
+
+// True inside the iOS app (Capacitor), false on the website.
+const IS_NATIVE = Capacitor.isNativePlatform();
 
 const STYLES = `
 @import url('https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,500;0,9..144,600;0,9..144,700;1,9..144,500&family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&display=swap');
@@ -277,7 +285,7 @@ const WD = ["S","M","T","W","T","F","S"];
 const TODAY = new Date().toISOString().slice(0, 10);
 const STORE_KEY = "snapcal:v3";
 const GCAL_URL = import.meta.env.VITE_GCAL_URL || "/api/gcal";
-const GOOGLE_CLIENT_ID = import.meta.env.VITE_GOOGLE_CLIENT_ID || "";
+const GOOGLE_CLIENT_ID = IS_NATIVE ? "" : (import.meta.env.VITE_GOOGLE_CLIENT_ID || "");
 const EVENTS_URL = import.meta.env.VITE_EVENTS_URL || "";
 // Google OAuth is unverified, so it 403s for anyone who is not a listed test
 // user. Set VITE_GOOGLE_READY=1 to switch the buttons on once verified.
@@ -407,8 +415,17 @@ async function docxToText(file) {
   throw new Error("No document text found in that .docx");
 }
 
+async function shareICSNative(list) {
+  // Write the calendar file to the app cache, then hand it to the iOS share sheet
+  // (Calendar, Mail, Messages, Files...).
+  try {
+    const w = await Filesystem.writeFile({ path: "sylla.ics", data: buildICS(list), directory: Directory.Cache, encoding: Encoding.UTF8 });
+    await Share.share({ title: "Sylla events", url: w.uri, dialogTitle: "Add to your calendar" });
+  } catch (e) { /* user closed the sheet */ }
+}
 function downloadICS(list) {
   if (!list || !list.length) return;
+  if (IS_NATIVE) { shareICSNative(list); return; }
   const blob = new Blob([buildICS(list)], { type: "text/calendar" });
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a"); link.href = url; link.download = "snapcal.ics"; link.click();
@@ -574,6 +591,54 @@ export default function App() {
     g.accounts.id.renderButton(gBtnRef.current, { theme: "outline", size: "large", width: 240 });
   }, [menuOpen, idToken]);
 
+  // iOS app: turn each saved event's reminders into local notifications.
+  // Reschedule from scratch on every change; iOS keeps at most 64 pending.
+  useEffect(() => {
+    if (!IS_NATIVE) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const now = Date.now();
+        const list = [];
+        events.forEach((e) => {
+          if (!e.date) return;
+          const base = new Date(e.date + "T" + (e.time || "09:00") + ":00").getTime();
+          remindList(e.remind).forEach((m) => {
+            const at = base - Number(m) * 60000;
+            if (at > now) list.push({ at, e, m: Number(m) });
+          });
+        });
+        list.sort((a, b) => a.at - b.at);
+        const pending = await LocalNotifications.getPending();
+        if (pending.notifications.length) await LocalNotifications.cancel({ notifications: pending.notifications.map((n) => ({ id: n.id })) });
+        if (cancelled || !list.length) return;
+        let perm = await LocalNotifications.checkPermissions();
+        if (perm.display === "prompt" || perm.display === "prompt-with-rationale") perm = await LocalNotifications.requestPermissions();
+        if (perm.display !== "granted" || cancelled) return;
+        await LocalNotifications.schedule({
+          notifications: list.slice(0, 64).map((x, i) => ({
+            id: i + 1,
+            title: x.e.title || "Event",
+            body: (x.m === 0 ? "Now" : "Coming up") + ": " + fmtShort(x.e.date) + (x.e.time ? " at " + fmtTime(x.e.time) : ""),
+            schedule: { at: new Date(x.at), allowWhileIdle: true },
+          })),
+        });
+      } catch (err) { /* notifications are best-effort */ }
+    })();
+    return () => { cancelled = true; };
+  }, [events]);
+
+  // iOS app: take or choose a photo with the native camera sheet.
+  async function nativeScan() {
+    try {
+      const photo = await Camera.getPhoto({ resultType: CameraResultType.DataUrl, source: CameraSource.Prompt, quality: 85, correctOrientation: true, promptLabelHeader: "Scan a schedule" });
+      if (!photo || !photo.dataUrl) return;
+      const blob = await (await fetch(photo.dataUrl)).blob();
+      const file = new File([blob], "scan." + (photo.format || "jpeg"), { type: blob.type || "image/jpeg" });
+      processFile(file);
+    } catch (e) { /* user cancelled */ }
+  }
+
   function deviceId() {
     try {
       let id = localStorage.getItem("snapcal:device");
@@ -586,12 +651,14 @@ export default function App() {
   }
   function pick() {
     if (!consented) { consentIntent.current = "scan"; setConsentOpen(true); return; }
+    if (IS_NATIVE) { nativeScan(); return; }
     fileRef.current && fileRef.current.click();
   }
   function acceptConsent() {
     try { localStorage.setItem("snapcal:consent", "1"); } catch (e) {}
     setConsented(true); setConsentOpen(false);
     if (consentIntent.current === "paste") { setPasteOpen(true); return; }
+    if (IS_NATIVE) { setTimeout(() => nativeScan(), 0); return; }
     setTimeout(() => fileRef.current && fileRef.current.click(), 0);
   }
 
@@ -1280,7 +1347,7 @@ export default function App() {
         <div className="sc-modal" onClick={() => setConsentOpen(false)}>
           <div className="sc-modalcard sc-choose" onClick={(e) => e.stopPropagation()}>
             <h3>Before your first scan</h3>
-            <p>Your photo is used only to read it and is not stored. Dates stay on your device.</p>
+            <p>Your photo is sent to Anthropic's AI to read the dates. It isn't stored. Dates stay on your device.</p>
             <button className="sc-btn" onClick={acceptConsent}>I agree, continue</button>
             <button className="sc-btn ghost" onClick={() => setConsentOpen(false)} style={{ marginTop: 10 }}>Cancel</button>
             <div className="sc-choosesub">Read our <a href={import.meta.env.VITE_PRIVACY_URL || "/privacy.html"} target="_blank" rel="noreferrer" style={{ color: "var(--primary)", fontWeight: 600 }}>Privacy Policy</a>.</div>

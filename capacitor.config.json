@@ -1,0 +1,13 @@
+{
+  "appId": "com.sheshbud.sylla",
+  "appName": "Sylla",
+  "webDir": "dist",
+  "ios": {
+    "contentInset": "never"
+  },
+  "plugins": {
+    "LocalNotifications": {
+      "presentationOptions": ["badge", "sound", "alert"]
+    }
+  }
+}

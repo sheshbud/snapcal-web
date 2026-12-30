@@ -30,7 +30,12 @@
   </head>
   <body>
     <div id="root"></div>
-    <script src="https://accounts.google.com/gsi/client" async defer></script>
+    <!-- Google sign-in script: website only, never loaded in the iOS app -->
+    <script>
+      if (!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform())) {
+        var g = document.createElement("script"); g.src = "https://accounts.google.com/gsi/client"; g.async = true; g.defer = true; document.body.appendChild(g);
+      }
+    </script>
     <script type="module" src="/src/main.jsx"></script>
   </body>
 </html>
