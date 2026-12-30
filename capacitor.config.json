@@ -3,11 +3,17 @@
   "appName": "Sylla",
   "webDir": "dist",
   "ios": {
-    "contentInset": "never"
+    "contentInset": "never",
+    "backgroundColor": "#F4EEE4"
   },
   "plugins": {
     "LocalNotifications": {
-      "presentationOptions": ["badge", "sound", "alert"]
+      "presentationOptions": [
+        "badge",
+        "sound",
+        "alert"
+      ]
     }
-  }
+  },
+  "backgroundColor": "#F4EEE4"
 }
