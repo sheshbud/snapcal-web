@@ -253,9 +253,9 @@ const STYLES = `
 `;
 
 const DEFAULT_TYPE_COLORS = {
-  assignment:"#4571AE", exam:"#A8463C", quiz:"#BC8730", reading:"#527D47",
-  project:"#6E5A9C", presentation:"#9B4F7E", class:"#8F7B55", event:"#277C83",
-  holiday:"#CB7187", payment:"#6B5230", other:"#818C96",
+  assignment:"#2F4A6E", exam:"#7A5232", quiz:"#A0703F", reading:"#B8955A",
+  project:"#5B7598", presentation:"#8A4B52", class:"#7D735F", event:"#55654A",
+  holiday:"#B3868A", payment:"#4F3E31", other:"#968C7E",
 };
 const TYPE_LABELS = { assignment:"Assignment", exam:"Exam / test", quiz:"Quiz", reading:"Reading", project:"Project", presentation:"Presentation", class:"Class", event:"Event", holiday:"Holiday", payment:"Payment", other:"Other" };
 const TYPES = Object.keys(DEFAULT_TYPE_COLORS);
@@ -351,7 +351,7 @@ function plural(label) {
 
 function fmtShort(ds) { return new Date(ds + "T00:00:00").toLocaleDateString(undefined, { month: "short", day: "numeric" }); }
 function fmtTime(t) { if (!t) return "All day"; let [h, m] = t.split(":").map(Number); const ap = h >= 12 ? "PM" : "AM"; h = h % 12 || 12; return `${h}:${pad(m)} ${ap}`; }
-function evColor(e) { return e.color || DEFAULT_TYPE_COLORS[e.type] || "#2F62F0"; }
+function evColor(e) { return e.color || DEFAULT_TYPE_COLORS[e.type] || "#2F4A6E"; }
 function monthMatrix(y, m) {
   const startDow = new Date(y, m, 1).getDay();
   const days = new Date(y, m + 1, 0).getDate();
@@ -467,7 +467,7 @@ async function shrinkImage(file) {
 const CamIcon = (p) => (<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" {...p}><path d="M14.5 4h-5L8 6H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-4l-1.5-2Z"/><circle cx="12" cy="13" r="3.2"/></svg>);
 const CalIcon = (p) => (<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" {...p}><rect x="3" y="4.5" width="18" height="16" rx="2.5"/><path d="M3 9h18M8 3v3M16 3v3"/></svg>);
 const ListIcon = (p) => (<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" {...p}><path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01"/></svg>);
-const MenuIcon = (p) => (<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" {...p}><path d="M4 7h16M4 12h16M4 17h16"/></svg>);
+const MenuIcon = (p) => (<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" width="20" height="20" {...p}><path d="M4 7h16M4 12h16M4 17h16"/></svg>);
 const DownIcon = (p) => (<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" width="20" height="20" {...p}><path d="M12 3v12m0 0 4-4m-4 4-4-4M5 21h14"/></svg>);
 const Chev = (p) => (<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" width="16" height="16" {...p}><polyline points="9 18 15 12 9 6"/></svg>);
 const Check = (p) => (<svg viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" width="13" height="13" {...p}><polyline points="20 6 9 17 4 12"/></svg>);
@@ -1210,9 +1210,9 @@ export default function App() {
               ) : (
                 <div className="sy-preview" aria-hidden="true">
                   <div className="sy-prev-top"><span className="sy-prev-title">Course Calendar</span><span className="sy-prev-tag">Example</span></div>
-                  <div className="sy-prev-row"><span className="sy-prev-bar" style={{ background: "#2F62F0" }} /><div><div className="sy-prev-name">Essay 1 due</div><div className="sy-prev-meta">Fri, Sep 12</div></div></div>
-                  <div className="sy-prev-row"><span className="sy-prev-bar" style={{ background: "#D8364A" }} /><div><div className="sy-prev-name">Midterm exam</div><div className="sy-prev-meta">Tue, Oct 14 · 10:00 AM</div></div></div>
-                  <div className="sy-prev-row"><span className="sy-prev-bar" style={{ background: "#198A5E" }} /><div><div className="sy-prev-name">Reading: Chapter 5</div><div className="sy-prev-meta">Thu, Oct 16</div></div></div>
+                  <div className="sy-prev-row"><span className="sy-prev-bar" style={{ background: "#2F4A6E" }} /><div><div className="sy-prev-name">Essay 1 due</div><div className="sy-prev-meta">Fri, Sep 12</div></div></div>
+                  <div className="sy-prev-row"><span className="sy-prev-bar" style={{ background: "#7A5232" }} /><div><div className="sy-prev-name">Midterm exam</div><div className="sy-prev-meta">Tue, Oct 14 · 10:00 AM</div></div></div>
+                  <div className="sy-prev-row"><span className="sy-prev-bar" style={{ background: "#B8955A" }} /><div><div className="sy-prev-name">Reading: Chapter 5</div><div className="sy-prev-meta">Thu, Oct 16</div></div></div>
                 </div>
               )}
               <button className="sc-btn" onClick={pick}>Scan a schedule</button>
