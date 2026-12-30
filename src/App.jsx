@@ -209,7 +209,7 @@ const STYLES = `
 .sc-tab svg { width:21px; height:21px; }
 
 .sc-overlay { position:fixed; inset:0; background:rgba(16,28,56,.34); z-index:40; display:flex; }
-.sc-sheet { width:284px; max-width:84%; background:#fff; height:100%; padding:24px 18px; display:flex; flex-direction:column; box-shadow:0 0 50px rgba(0,0,0,.22); }
+.sc-sheet { width:284px; max-width:84%; background:#fff; height:100%; padding:max(24px, calc(env(safe-area-inset-top) + 12px)) 18px max(24px, calc(env(safe-area-inset-bottom) + 12px)); box-sizing:border-box; overflow-y:auto; display:flex; flex-direction:column; box-shadow:0 0 50px rgba(0,0,0,.22); }
 .sc-sheet h3 { font-family:'Fraunces',Georgia,serif; font-weight:700; font-size:24px; color:var(--navy); margin:4px 2px 20px; }
 .sc-menuitem { display:flex; align-items:center; gap:12px; width:100%; text-align:left; border:none; background:transparent; padding:14px 10px; border-radius:12px; font-family:'Inter'; font-weight:600; font-size:15px; color:var(--ink); cursor:pointer; }
 .sc-menuitem:hover { background:var(--tint); }
@@ -259,6 +259,16 @@ const DEFAULT_TYPE_COLORS = {
 };
 const TYPE_LABELS = { assignment:"Assignment", exam:"Exam / test", quiz:"Quiz", reading:"Reading", project:"Project", presentation:"Presentation", class:"Class", event:"Event", holiday:"Holiday", payment:"Payment", other:"Other" };
 const TYPES = Object.keys(DEFAULT_TYPE_COLORS);
+// Earlier default palettes. A built-in category or event still on one of these
+// was never customized, so it moves to the current default. Custom picks stay.
+const OLD_TYPE_COLORS = {
+  assignment:["#4571AE","#2F4A6E"], exam:["#A8463C","#7A5232","#7B2A2A"], quiz:["#BC8730","#A0703F","#8C5A2E"],
+  reading:["#527D47","#B8955A"], project:["#6E5A9C","#5B7598"], presentation:["#9B4F7E","#8A4B52","#6E5278"],
+  class:["#8F7B55","#7D735F"], event:["#277C83","#55654A"], holiday:["#CB7187","#B3868A"],
+  payment:["#6B5230","#4F3E31","#8BA08A"], other:["#818C96","#968C7E"],
+};
+const isOldDefault = (type, color) => !!color && (OLD_TYPE_COLORS[type] || []).includes(String(color).toUpperCase());
+const upgradeColor = (type, color) => (isOldDefault(type, color) ? DEFAULT_TYPE_COLORS[type] : color);
 const seedCategories = () => TYPES.map((k) => ({ key: k, label: TYPE_LABELS[k], color: DEFAULT_TYPE_COLORS[k], builtin: true, hidden: false }));
 const CAL_COLORS = ["#1E3A78","#2F62F0","#198A5E","#D8364A","#8A52C0","#C0820F","#0E8C93","#D8569E"];
 const REMINDERS = [
@@ -536,10 +546,12 @@ export default function App() {
     try { const raw = localStorage.getItem(STORE_KEY); if (raw) data = JSON.parse(raw); } catch (e) {}
     try { if (localStorage.getItem("snapcal:consent") === "1") setConsented(true); } catch (e) {}
     if (data && data.calendars && data.calendars.length) {
-      setCalendars(data.calendars); setEvents(data.events || []); setTargetCal(data.calendars[0].id);
+      setCalendars(data.calendars); setEvents((data.events || []).map((e) => (isOldDefault(e.type, e.color) ? { ...e, color: DEFAULT_TYPE_COLORS[e.type] } : e))); setTargetCal(data.calendars[0].id);
       if (data.customColors) setCustomColors(data.customColors);
       setCategories(() => {
-        const stored = data.categories && data.categories.length ? data.categories : seedCategories();
+        const stored = data.categories && data.categories.length
+          ? data.categories.map((c) => (c.builtin ? { ...c, color: upgradeColor(c.key, c.color) } : c))
+          : seedCategories();
         const have = new Set(stored.map((c) => c.key));
         const added = seedCategories().filter((c) => !have.has(c.key));
         return added.length ? [...stored, ...added] : stored;
@@ -569,8 +581,8 @@ export default function App() {
         const serverHas = d && Array.isArray(d.calendars) && d.calendars.length;
         if (serverHas && serverTs >= localTs.current) {
           // Server is newer (or equal): adopt it.
-          setCalendars(d.calendars); setEvents(d.events || []); setCustomColors(d.customColors || []);
-          setCategories(d.categories && d.categories.length ? d.categories : seedCategories());
+          setCalendars(d.calendars); setEvents((d.events || []).map((e) => (isOldDefault(e.type, e.color) ? { ...e, color: DEFAULT_TYPE_COLORS[e.type] } : e))); setCustomColors(d.customColors || []);
+          setCategories(d.categories && d.categories.length ? d.categories.map((c) => (c.builtin ? { ...c, color: upgradeColor(c.key, c.color) } : c)) : seedCategories());
           setTargetCal(d.calendars[0].id);
           if ((d.events || []).length) setTab("calendar");
           localTs.current = serverTs;
