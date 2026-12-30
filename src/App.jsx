@@ -296,6 +296,8 @@ const AUTH_URL = import.meta.env.VITE_AUTH_URL || SCAN_URL_.replace(/scan$/, "au
 // RevenueCat public iOS key (appl_...). Purchases stay hidden until it is set.
 const RC_KEY = import.meta.env.VITE_RC_IOS_KEY || "";
 const CAN_BUY = IS_NATIVE && !!RC_KEY;
+// What the website says when a device runs out (purchases are iPhone-only).
+const OUT_MSG_FULL = OUT_OF_SCANS + (IS_NATIVE ? "" : " Sylla for iPhone is coming soon.");
 // Scan packs, cheapest first. Product ids must match App Store Connect and the backend PACKS.
 const PACKS = [
   { id: "sylla_scans_10", scans: 10, fallbackPrice: "$1.99" },
@@ -697,7 +699,7 @@ export default function App() {
   function outOfScans() {
     if (scansLeft !== 0) return false;
     if (CAN_BUY) { openBuy(); return true; }
-    setStage("error"); setErrMsg(OUT_OF_SCANS); return true;
+    setStage("error"); setErrMsg(OUT_MSG_FULL); return true;
   }
 
   // --- Buying scan packs (iOS app) ---
@@ -827,7 +829,7 @@ export default function App() {
       const m = (e && e.message) || "";
       const conn = /invalid response|failed to fetch|load failed|network/i.test(m);
       setStage("error");
-      if (m === OUT_OF_SCANS) { setErrMsg(OUT_OF_SCANS + (CAN_BUY ? " Get more to keep scanning." : "")); if (CAN_BUY) openBuy(); return; }
+      if (m === OUT_OF_SCANS) { setErrMsg(CAN_BUY ? OUT_OF_SCANS + " Get more to keep scanning." : OUT_MSG_FULL); if (CAN_BUY) openBuy(); return; }
       setErrMsg(conn
         ? "The scanner couldn't be reached. Check your connection, or add dates by hand below."
         : failMsg + (m ? " (" + m + ")" : ""));
@@ -1221,7 +1223,7 @@ export default function App() {
               <div className="sy-drop-hint">or drag a photo, PDF, Word doc, or .txt here</div>
               {scansLeft !== null && (
                 <div className="sc-reassure" style={{ fontWeight: 600, color: scansLeft === 0 ? "#B3261E" : "var(--ink)" }}>
-                  {scansLeft > 0 ? `${scansLeft} ${scansLeft === 1 ? "scan" : "scans"} left` : OUT_OF_SCANS}
+                  {scansLeft > 0 ? `${scansLeft} ${scansLeft === 1 ? "scan" : "scans"} left` : (CAN_BUY ? OUT_OF_SCANS : OUT_MSG_FULL)}
                   {CAN_BUY && <button className="sy-pastelink" style={{ display: "inline", margin: "0 0 0 8px", fontSize: 12.5 }} onClick={openBuy}>Get more</button>}
                 </div>
               )}
